@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check Before You Buy — Solana token safety in plain language</title>
+<style>
+  /* Art direction: an inspection report, not a trading terminal.
+     Ink navy #14213D on paper #F7F9F7; signal green/amber/red only for verdicts.
+     Big serif verdict, tabular numbers, one stamp-like traffic light. */
+  :root{
+    --ink:#14213D; --paper:#F7F9F7; --line:#D8DEDA; --muted:#5B6B62;
+    --green:#1B9A6B; --amber:#D98A1F; --red:#D64545; --card:#FFFFFF;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font:16px/1.55 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+  main{max-width:760px;margin:0 auto;padding:28px 18px 64px}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,6vw,44px);
+    line-height:1.08;margin:8px 0 6px;font-weight:700}
+  .sub{color:var(--muted);margin:0 0 22px;max-width:34em}
+  .search{display:flex;gap:8px}
+  input{flex:1;min-width:0;padding:14px 16px;font-size:16px;border:2px solid var(--ink);
+    border-radius:12px;background:#fff;color:var(--ink)}
+  input:focus{outline:3px solid #B9D8C9;outline-offset:1px}
+  button{padding:14px 20px;font-size:16px;font-weight:650;border:2px solid var(--ink);
+    border-radius:12px;background:var(--ink);color:#fff;cursor:pointer}
+  button:active{transform:translateY(1px)}
+  .examples{margin:12px 0 0;color:var(--muted);font-size:14px}
+  .examples button{background:none;color:var(--ink);border:1px solid var(--line);
+    padding:6px 12px;font-size:14px;font-weight:550;margin-left:6px}
+  #results{margin-top:10px}
+  .hit{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);
+    border:1px solid var(--line);margin-top:6px;font-weight:550}
+  .hit small{color:var(--muted);font-weight:400}
+  #report{margin-top:26px;display:none}
+  .verdict{display:flex;gap:18px;align-items:center;background:var(--card);
+    border:1px solid var(--line);border-radius:18px;padding:22px}
+  .light{flex:none;width:74px;height:74px;border-radius:50%;display:grid;place-items:center;
+    font-size:34px;color:#fff}
+  .light.green{background:var(--green)} .light.amber{background:var(--amber)} .light.red{background:var(--red)}
+  .verdict h2{font-family:Georgia,serif;margin:0;font-size:clamp(22px,4.5vw,30px);line-height:1.15}
+  .token{display:flex;align-items:center;gap:8px;color:var(--muted);margin-top:4px;flex-wrap:wrap}
+  .token img{width:22px;height:22px;border-radius:50%}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .stat .k{color:var(--muted);font-size:13px}
+  .stat .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .stat .note{color:var(--muted);font-size:13px;margin-top:2px}
+  .flags{margin-top:14px;background:var(--card);border:1px solid var(--line);
+    border-radius:18px;padding:8px 22px}
+  .flags h3{font-family:Georgia,serif;margin:14px 0 6px}
+  .flag{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+  .flag:first-of-type{border-top:none}
+  .dot{flex:none;width:12px;height:12px;border-radius:50%;margin-top:7px}
+  .dot.bad{background:var(--red)} .dot.warn{background:var(--amber)} .dot.good{background:var(--green)}
+  .foot{color:var(--muted);font-size:13px;margin-top:18px}
+  #err{display:none;margin-top:16px;background:#FDECEC;border:1px solid #F3C2C2;
+    color:#8A2B2B;border-radius:12px;padding:14px 16px}
+  .loading{color:var(--muted);margin-top:18px;display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Check before you buy.</h1>
+  <p class="sub">Paste a Solana token address — or search by name — and get a one-minute
+  safety report in plain language. No charts to decode, no jargon.</p>
+
+  <form class="search" id="form">
+    <input id="q" placeholder="Token address or name, e.g. BONK" autocomplete="off" spellcheck="false">
+    <button type="submit">Check</button>
+  </form>
+  <p class="examples">Try an example:
+    <button data-addr="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC · established</button>
+    <button data-addr="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK · memecoin</button>
+  </p>
+  <div id="results"></div>
+  <p class="loading" id="loading">Checking liquidity, holders and trust signals…</p>
+  <div id="err"></div>
+
+  <section id="report" aria-live="polite"></section>
+
+  <p class="foot">Data: CoinGecko Onchain API (GeckoTerminal). This is a risk summary,
+  not financial advice. A green light means no major red flags were found in the data —
+  it never means a token is safe or will go up.</p>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = n => n == null ? '—' :
+  Math.abs(n) >= 1e9 ? '$' + (n/1e9).toFixed(2) + 'B' :
+  Math.abs(n) >= 1e6 ? '$' + (n/1e6).toFixed(2) + 'M' :
+  Math.abs(n) >= 1e3 ? '$' + (n/1e3).toFixed(1) + 'K' : '$' + n.toFixed(2);
+const price = n => n == null ? '—' : '$' + (n >= 1 ? n.toFixed(4) : n.toPrecision(3));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Data: CoinGecko Onchain dataset via the public GeckoTerminal API
+// (same onchain data; the server build proxies CoinGecko with a Demo key).
+const GT = 'https://api.geckoterminal.com/api/v2';
+const num = v => v == null ? null : Number(v);
+const fmtN = n => n == null ? '—' :
+  Math.abs(n) >= 1e9 ? (n/1e9).toFixed(2) + 'B' :
+  Math.abs(n) >= 1e6 ? (n/1e6).toFixed(2) + 'M' :
+  Math.abs(n) >= 1e3 ? (n/1e3).toFixed(1) + 'K' : n.toFixed(2);
+
+function buildReport(token, info) {
+  const a = token.data.attributes;
+  const pools = (token.included || []).filter(p => p.type === 'pool')
+    .sort((x, y) => num(y.attributes.reserve_in_usd) - num(x.attributes.reserve_in_usd));
+  const top = pools[0];
+  const ia = info?.data?.attributes || {};
+  const holders = ia.holders || null;
+  const top10 = holders?.distribution_percentage?.top_10 != null
+    ? num(holders.distribution_percentage.top_10) : null;
+  const liquidity = num(a.total_reserve_in_usd);
+  const volume24 = num(a.volume_usd?.h24);
+  const mcap = num(a.market_cap_usd), fdv = num(a.fdv_usd);
+  const gtScore = ia.gt_score != null ? num(ia.gt_score) : null;
+  const change24 = top ? num(top.attributes.price_change_percentage?.h24) : null;
+  const ages = pools.map(p => Date.parse(p.attributes.pool_created_at)).filter(Boolean);
+  const poolAgeDays = ages.length ? Math.floor((Date.now() - Math.min(...ages)) / 864e5) : null;
+  const flags = [];
+  if (liquidity != null && liquidity < 50000)
+    flags.push({ level: 'bad', text: `Only $${fmtN(liquidity)} of liquidity — selling even a small amount could crash the price, or be impossible.` });
+  else if (liquidity != null && liquidity < 500000)
+    flags.push({ level: 'warn', text: `Liquidity is thin ($${fmtN(liquidity)}). Prices can swing hard on small trades.` });
+  if (top10 != null && top10 > 50)
+    flags.push({ level: 'bad', text: `The top 10 wallets hold ${top10.toFixed(1)}% of all tokens. If they sell, everyone else pays.` });
+  else if (top10 != null && top10 > 30)
+    flags.push({ level: 'warn', text: `Top 10 wallets hold ${top10.toFixed(1)}% — fairly concentrated.` });
+  if (change24 != null && Math.abs(change24) > 50)
+    flags.push({ level: 'warn', text: `Price moved ${change24.toFixed(0)}% in 24 hours. That kind of move usually reverses just as fast.` });
+  // include=top_pools only returns top pools, not every pool ever — a young
+  // oldest top pool does not mean a young token. Warn only when nothing else
+  // establishes the token: unverified, few holders, thin liquidity.
+  const established = ia.gt_verified
+    || (holders?.count != null && holders.count > 50000)
+    || (liquidity != null && liquidity >= 5000000);
+  if (poolAgeDays != null && poolAgeDays < 7 && !established)
+    flags.push({ level: 'warn', text: `Even its oldest top trading pool is only ${poolAgeDays} day(s) old. New pools are where most rug pulls happen.` });
+  if (mcap && fdv && fdv > mcap * 3)
+    flags.push({ level: 'warn', text: `Fully diluted value is ${(fdv / mcap).toFixed(1)}× the market cap — lots of tokens not yet in circulation can dilute you later.` });
+  if (gtScore != null && gtScore < 40)
+    flags.push({ level: 'bad', text: `GeckoTerminal trust score is low (${gtScore.toFixed(0)}/100).` });
+  if (ia.gt_verified)
+    flags.push({ level: 'good', text: 'Token info is verified on GeckoTerminal.' });
+  if (liquidity != null && liquidity >= 5000000)
+    flags.push({ level: 'good', text: `Deep liquidity ($${fmtN(liquidity)}) — normal-sized trades won't move the price much.` });
+  if (holders?.count != null && holders.count > 50000)
+    flags.push({ level: 'good', text: `${fmtN(holders.count)} holders — widely held, not a one-wallet show.` });
+  const bad = flags.filter(f => f.level === 'bad').length;
+  const warn = flags.filter(f => f.level === 'warn').length;
+  const verdict = bad > 0 ? 'red' : warn >= 2 ? 'amber' : 'green';
+  return {
+    name: a.name, symbol: a.symbol, image: a.image_url,
+    price: num(a.price_usd), liquidity, volume24, mcap, fdv, gtScore,
+    verified: !!ia.gt_verified, holders: holders?.count ?? null, top10,
+    change24, verdict, flags,
+    headline: { red: 'High risk — think twice', amber: 'Proceed with caution',
+      green: 'No major red flags found' }[verdict],
+  };
+}
+
+async function check(address) {
+  $('#err').style.display = 'none';
+  $('#results').innerHTML = '';
+  $('#loading').style.display = 'block';
+  try {
+    const [tr, ir] = await Promise.all([
+      fetch(`${GT}/networks/solana/tokens/${address}?include=top_pools`),
+      fetch(`${GT}/networks/solana/tokens/${address}/info`).catch(() => null),
+    ]);
+    if (!tr.ok) throw new Error(tr.status === 404
+      ? 'No Solana token found at that address.' : 'Data service error — try again in a moment.');
+    const token = await tr.json();
+    const info = ir && ir.ok ? await ir.json().catch(() => null) : null;
+    render(buildReport(token, info));
+  } catch (e) {
+    $('#err').textContent = e.message === 'Failed to fetch'
+      ? 'Could not reach the data service. Try again in a moment.' : e.message;
+    $('#err').style.display = 'block';
+  } finally { $('#loading').style.display = 'none'; }
+}
+
+function render(d) {
+  const icon = { green: '✓', amber: '!', red: '✕' }[d.verdict];
+  const stats = [
+    ['Price', price(d.price), d.change24 != null ? (d.change24 >= 0 ? '+' : '') + d.change24.toFixed(1) + '% in 24h' : ''],
+    ['Liquidity', fmt(d.liquidity), 'money in trading pools'],
+    ['24h volume', fmt(d.volume24), 'actually traded yesterday'],
+    ['Market cap', fmt(d.mcap), d.fdv ? 'fully diluted ' + fmt(d.fdv) : ''],
+    ['Holders', d.holders != null ? d.holders.toLocaleString() : '—',
+      d.top10 != null ? 'top 10 hold ' + d.top10.toFixed(1) + '%' : ''],
+    ['Trust score', d.gtScore != null ? d.gtScore.toFixed(0) + ' / 100' : '—',
+      d.verified ? 'info verified' : 'GeckoTerminal GT Score'],
+  ];
+  $('#report').innerHTML = `
+    <div class="verdict">
+      <div class="light ${d.verdict}">${icon}</div>
+      <div>
+        <h2>${esc(d.headline)}</h2>
+        <div class="token">${d.image ? `<img src="${esc(d.image)}" alt="">` : ''}
+          <strong>${esc(d.name)}</strong> (${esc(d.symbol)}) · Solana
+          ${d.cached ? '· cached' : ''}${d.stale ? ' · may be stale' : ''}</div>
+      </div>
+    </div>
+    <div class="grid">${stats.map(([k,v,n]) =>
+      `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="note">${n}</div></div>`).join('')}
+    </div>
+    <div class="flags"><h3>What could go wrong</h3>
+      ${d.flags.length ? d.flags.map(f =>
+        `<div class="flag"><span class="dot ${f.level}"></span><span>${esc(f.text)}</span></div>`).join('')
+        : '<div class="flag"><span class="dot good"></span><span>Nothing stood out in liquidity, holder concentration or trust signals.</span></div>'}
+    </div>`;
+  $('#report').style.display = 'block';
+  $('#report').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) return;
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q)) return check(q);
+  $('#loading').style.display = 'block';
+  try {
+    const body = await (await fetch(
+      `${GT}/search/pools?query=${encodeURIComponent(q)}&network=solana`)).json();
+    const seen = new Map();
+    for (const p of body.data || []) {
+      const base = p.relationships?.base_token?.data?.id?.replace('solana_', '');
+      if (base && !seen.has(base))
+        seen.set(base, { address: base, pool: p.attributes.name, reserve: num(p.attributes.reserve_in_usd) });
+    }
+    const hits = [...seen.values()].slice(0, 6);
+    $('#results').innerHTML = hits.length
+      ? hits.map(h => `<button class="hit" data-addr="${h.address}">${esc(h.pool)}
+          <small>· liquidity ${fmt(h.reserve)}</small></button>`).join('')
+      : '<p class="examples">No Solana token found by that name. Try pasting its address.</p>';
+    document.querySelectorAll('.hit').forEach(b => b.onclick = () => check(b.dataset.addr));
+  } finally { $('#loading').style.display = 'none'; }
+});
+document.querySelectorAll('[data-addr]').forEach(b => b.onclick = () => check(b.dataset.addr));
+const preset = new URLSearchParams(location.search).get('address');
+if (preset && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(preset)) check(preset);
+</script>
+</body>
+</html>
